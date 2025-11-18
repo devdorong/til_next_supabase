@@ -8,6 +8,7 @@ import './globals.css';
 import ToastProvider from '@/components/providers/ToastProvider';
 import SessionProvider from '@/components/providers/SessionProvider';
 import ModalProvider from '@/components/providers/ModalProvider';
+import ProfileButton from '@/components/header/ProfileButton';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -61,13 +62,7 @@ export default function RootLayout({
                           <Sun />
                           <Moon className='hidden' />
                         </div>
-                        <Image
-                          src={userImage}
-                          alt='사용자 이미지'
-                          width={24}
-                          height={24}
-                          className='h-6'
-                        />
+                        <ProfileButton />
                       </div>
                     </div>
                   </header>

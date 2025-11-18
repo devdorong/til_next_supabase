@@ -1,278 +1,485 @@
-# like 기능 구현
+# profile 기능 구현
 
-## 1. like 기능에 대한 고민
+## 1. 로그인 이후 이동하기
 
-- 현재 `like`는 `like 횟수` 만큼 `select` 하고 +1 또는 -1 을 해준다.
-- 여러 명이 동시에 `like`를 호출했을 때 `update` 에 숫자 오류발생 가능
-- 아주 흔하게 발생하는 이슈.
-- 통칭 `동시성 이슈` 라고 칭함.
-- `업데이트 이전까지는 다른 사용자가 접근처리를 제어`해야 함.
-
-## 2. 해결책
-
-- `select 요청`이 보내질때 `update 가 진행중인지를 조회 후 행을 잠금`
-- 리액트에서는 행을 잠글 수 없다.
-- 데이터베이스의 잠금 기능 및 업데이트를 제어하려면 DB 명령어로 실행필요
-- Supabase 에서는 RPC를 제공함.
-- `RPC` : Remote Procedure Call (원격으로 데이터베이스의 명령 실행)
-- React : React Query 에서 `낙관적 업데이트`로 진행
-
-## 3. like UI 구성
-
-- `/src/components/post/PostItem.tsx`
-- 아래버튼을 별도의 컴포넌트로 추출
+- `/src/app/(default)/signin/page.tsx`
 
 ```tsx
-<div className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'>
-  <HeartIcon className='h-4 w-4' />
-  <span>0</span>
-</div>
+import { useSession } from '@/stores/session';
+import { redirect } from 'next/navigation';
+import { useEffect, useState } from 'react';
 ```
 
-### 3.1. 버튼 컴포넌트 만들기
-
-- `/src/components/post/LikeButton.tsx 파일` 생성
-
 ```tsx
-import { HeartIcon } from 'lucide-react';
-
-const LikeButton = () => {
-  return (
-    <div className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'>
-      <HeartIcon className='h-4 w-4' />
-      <span>0</span>
-    </div>
-  );
-};
-
-export default LikeButton;
+// 로그인 이후 이동
+// 이미 로그인된 사용자는 홈으로 리다이렉트
+const session = useSession();
+useEffect(() => {
+  if (session) {
+    redirect('/');
+  }
+}, [session]);
 ```
 
-### 3.2. 필요로한 props 전달하기
+## 2. Profile UI 구현하기
+
+### 2.1. 프로필 페이지로 이동하기 링크
+
+- 포스트의 `아바타이미지` 클릭시 이동
+- `/src/components/post/PostItem.tsx` 링크 추가
 
 ```tsx
-import { HeartIcon } from 'lucide-react';
+{
+  /* 사용자 페이지 이동하기 */
+}
+<Link href={`/profile/${post.author.id}`}>
+  <Image
+    src={post.author.avatar_url || defaultAvatar}
+    alt={`${post.author.nickname}의 프로필 이미지`}
+    className='h-10 w-10 rounded-full object-cover'
+    width={40}
+    height={40}
+  />
+</Link>;
+```
 
-interface LikeButtonProps {
-  id: number;
-  likeCount: number;
+### 2.2. 프로필 페이지 UI 구성
+
+- `/src/app/(protected)/profile/[id]/page.tsx` 업데이트
+
+### 2.3. 유효하지 않은 프로필 페이지 처리하기
+
+```tsx
+import { redirect } from 'next/navigation';
+
+interface ProfileDetailProps {
+  params: {
+    id: string;
+  };
 }
 
-const LikeButton = ({ id, likeCount }: LikeButtonProps) => {
-  return (
-    <div className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'>
-      <HeartIcon className='h-4 w-4' />
-      <span>{likeCount}</span>
-    </div>
-  );
-};
+export default async function ProfileDetail({ params }: ProfileDetailProps) {
+  const id = params.id;
 
-export default LikeButton;
+  if (!id || id.trim() === '') {
+    redirect('/');
+  }
+
+  return <div>{id} ProfileDetail</div>;
+}
 ```
 
-- `/src/components/post/PostItem.tsx`
+### 2.4. 프로필 페이지 middleware.ts에서 처리하기
+
+- `/src/middleware.ts` 업데이트
+- `URI 를 처리하기 전`에 즉, `/src/app 으로 페이지 이동 전에 중간에서 처리` 한다.
+
+- 1단계.
+
+```ts
+export const config = {
+  matcher: ['/reset-password', '/', '/profile/:path*'],
+};
+```
+
+- 2단계.
+
+```ts
+// profile 경로에서 유효하지 않은 id 처리
+// /profile/ 또는 /profile/undefined 같은 경우 처리
+if (pathname === '/profile' || pathname === '/profile/') {
+  return NextResponse.redirect(new URL('/', request.url));
+}
+
+const profileMatch = pathname.match(/^\/profile\/(.+)$/);
+if (profileMatch) {
+  const profileId = profileMatch[1];
+  // id가 없거나 빈 문자열이거나 'undefined' 문자열인 경우
+  if (
+    !profileId ||
+    profileId.trim() === '' ||
+    profileId === 'undefined' ||
+    profileId === 'null'
+  ) {
+    return NextResponse.redirect(new URL('/', request.url));
+  }
+}
+```
+
+- 전체 코드
+
+```ts
+import { type NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/middleware';
+
+export async function middleware(request: NextRequest) {
+  // 사용자가 어느 주소로 왔는가?
+  const { pathname } = request.nextUrl;
+
+  // profile 경로에서 유효하지 않은 id 처리
+  // /profile/ 또는 /profile/undefined 같은 경우 처리
+  if (pathname === '/profile' || pathname === '/profile/') {
+    return NextResponse.redirect(new URL('/', request.url));
+  }
+
+  const profileMatch = pathname.match(/^\/profile\/(.+)$/);
+  if (profileMatch) {
+    const profileId = profileMatch[1];
+    // id가 없거나 빈 문자열이거나 'undefined' 문자열인 경우
+    if (
+      !profileId ||
+      profileId.trim() === '' ||
+      profileId === 'undefined' ||
+      profileId === 'null'
+    ) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+  }
+
+  // reset-password 경로 특별 처리
+  if (pathname === '/reset-password') {
+    const { supabase, response } = createClient(request);
+
+    // 세션 확인
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    // recovery 세션이 없으면 signin으로 리다이렉트
+    if (!session) {
+      return NextResponse.redirect(new URL('/signin', request.url));
+    }
+
+    // recovery 세션이 있으면 통과
+    return response;
+  }
+
+  // 루트 경로 접근 시 세션 체크
+  if (pathname === '/') {
+    const { supabase, response } = createClient(request);
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    // 세션이 없으면 signin으로 리다이렉트
+    if (!session) {
+      return NextResponse.redirect(new URL('/signin', request.url));
+    }
+
+    // 세션이 있으면 통과
+    return response;
+  }
+
+  // 다른 경로는 그대로 통과
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ['/reset-password', '/', '/profile/:path*'],
+};
+```
+
+### 2.5. 프로필 UI 작업 진행 - 사용자 컴포넌트
+
+- `/src/components/profile 폴더` 생성
+- `/src/components/profile/ProfileInfo.tsx 파일` 생성
 
 ```tsx
-<LikeButton id={post.id} likeCount={post.like_count} />
+'use client';
+import useProfileData from '@/hooks/queries/useProfileData';
+import FallBack from '../FallBack';
+import Loader from '../Loader';
+import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
+import Image from 'next/image';
+
+export default function ProfileInfo({ userId }: { userId: string }) {
+  const {
+    data: profile,
+    error: fetchProfileError,
+    isPending: isFetchingProfile,
+  } = useProfileData(userId);
+  if (fetchProfileError) return <FallBack />;
+  if (isFetchingProfile) return <Loader />;
+  return (
+    <div className='flex flex-col items-center  justify-center gap-5'>
+      <Image
+        src={profile?.avatar_url || defaultAvatar}
+        alt={`${profile?.nickname}의 프로필 이미지`}
+        className='h-30 w-30 rounded-full object-cover'
+        width={120}
+        height={120}
+      />
+      <div className='flex flex-col items-center gap-2'>
+        <div className='text-l font-bold'>{profile?.nickname}</div>
+        <div className=' text-muted-foreground'>{profile?.bio}</div>
+        <div className='text-muted-foreground'>{profile?.role}</div>
+      </div>
+    </div>
+  );
+}
 ```
 
-## 4. Supabase `likes 테이블` 생성
+### 2.6. 프로필 UI 작업 진행 - 사용자 프로필 정보 출력
 
-### 4.1. `likes` 테이블 생성
+- `/src/app/(protected)/profile/[id]/page.tsx` : 컴포넌트 출력
 
-- 칼럼 추가 : `post_id`, `int8`, `Null`, Not Null
-- 칼럼 추가 : `user_id`, `uuid`, `auth.uid()`, Not Null
+```tsx
+import ProfileInfo from '@/components/profile/ProfileInfo';
+import { redirect } from 'next/navigation';
 
-### 4.2. `FK`
+interface ProfileDetailProps {
+  params: {
+    id: string;
+  };
+}
 
-- `public` > `posts` > `post_id` > `id` > `Cascade` > `Cascade` > 저장
+async function ProfileDetail({ params }: ProfileDetailProps) {
+  const { id } = await params;
+  if (!id || id.trim() === '') {
+    redirect('/');
+  }
+  return (
+    <div className='flex flex-col gap-10'>
+      <ProfileInfo userId={id} />
+      <div className='border-b'></div>
+    </div>
+  );
+}
 
-## 5. `RPC` 생성하기
-
-- 데이터베이스에 직접 명령어를 실행하는 형식
-
-### 5.1. SQL Editor
-
-```sql
--- 원래 함수가 있다면 삭제
-DROP FUNCTION IF EXISTS toggle_post_like(bigint, uuid);
-
--- RPC로 호출할, 새로운 함수 생성
-CREATE OR REPLACE FUNCTION toggle_post_like(p_post_id BIGINT, p_user_id UUID)
-RETURNS BOOLEAN
-SECURITY DEFINER
-AS $$
-BEGIN
-  -- 포스트 존재 확인 & 행 잠금
-  IF NOT EXISTS (
-    SELECT 1 FROM posts
-    WHERE id = p_post_id
-    FOR UPDATE
-  ) THEN
-    RAISE EXCEPTION '존재하지 않는 게시글입니다' USING ERRCODE = 'P0001';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM "likes"
-    WHERE post_id = p_post_id AND user_id = p_user_id
-  ) THEN
-    -- 좋아요 기록 추가
-    INSERT INTO "likes" (post_id, user_id)
-    VALUES (p_post_id, p_user_id);
-
-    -- 좋아요 카운트 증가
-    UPDATE posts
-    SET like_count = like_count + 1
-    WHERE id = p_post_id;
-
-    -- TRUE 반환
-    RETURN TRUE;
-  ELSE
-    -- 좋아요 기록 삭제
-    DELETE FROM "likes"
-    WHERE post_id = p_post_id AND user_id = p_user_id;
-
-    -- 좋아요 카운트 감소
-    UPDATE posts
-    SET like_count = like_count - 1
-    WHERE id = p_post_id;
-
-    -- FALSE 반환
-    RETURN FALSE;
-  END IF;
-END;
-$$ LANGUAGE plpgsql;
+export default ProfileDetail;
 ```
 
-### 5.2. 등록확인
+### 2.7. 프로필 페이지 UI 작업 진행 - 사용자 포스트리스트 출력
 
-- `Database` > `Functions` > `toggle_post_like` 항목 확인
+- `/src/app/(protected)/profile/[id]/page.tsx`
+- 전체코드
 
-## 6. 테이블의 타입 추출
+```tsx
+import PostFeed from '@/components/post/PostFeed';
+import ProfileInfo from '@/components/profile/ProfileInfo';
+import { redirect } from 'next/navigation';
 
-```bash
-npx supabase login
-npm run generate-types
+interface ProfileDetailProps {
+  params: {
+    id: string;
+  };
+}
+
+async function ProfileDetail({ params }: ProfileDetailProps) {
+  const { id } = await params;
+  if (!id || id.trim() === '') {
+    redirect('/');
+  }
+  return (
+    <div className='flex flex-col gap-10'>
+      {/* 사용자 정보 출력 */}
+      <ProfileInfo userId={id} />
+      <div className='border-b' />
+      {/* 사용자 포스트 리스트 출력 */}
+      <PostFeed />
+    </div>
+  );
+}
+
+export default ProfileDetail;
 ```
 
-### 6.1. 생성된 타입에서 내용 확인하기
+### 2.8. 프로필 페이지 UI 작업 진행 - `특정 사용자 기준 포스트` 출력
 
-- Function 확인 : `toggle_post_like`
+- `/src/components/post/PostFeed.tsx` 수정
+- Props 추가 : `authorId ?: string`
 
-### 6.2. 타입을 편리하게 활용
+```tsx
+export default function PostFeed({ authorId }: { authorId?: string }) {
+  // 무한 루프 API 호출(fetchNextPage 추가)
+  const { data, error, isPending, fetchNextPage, isFetchingNextPage } =
+    useInfinitePostData(authorId);
+```
 
-- `/src/types/types.ts` 추가
+- `/src/hooks/queries/useInfinitePostData.ts` 수정
 
 ```ts
-// 좋아요 기능
-export type LikeEntity = Database['public']['Tables']['likes']['Row'];
-export type InsertLikeEntity = Database['public']['Tables']['likes']['Insert'];
-export type UpdateLikeEntity = Database['public']['Tables']['likes']['Update'];
-export type LikeTableEntity = Database['public']['Tables']['likes'];
-```
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { QUERY_KEYS } from '@/lib/constants';
+import { fetchPosts } from '@/apis/post';
+import { useSession } from '@/stores/session';
 
-## 7. API 구현하기
+const PAGE_SIZE = 5;
 
-- `/src/apis/post.ts` 추가
+// 포스트의 작성자 아이디 매개변수 전달
+export function useInfinitePostData(authorId?: string) {
+  const queryClient = useQueryClient();
+  // like 추가 적용 : 사용자 정보
+  const session = useSession();
+  return useInfiniteQuery({
+    queryKey: QUERY_KEYS.posts.list,
+    queryFn: async ({ pageParam }) => {
+      const from = pageParam * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
 
-```ts
-// 7. 좋아요 토글
-export async function togglePostLike({
-  postId,
-  userId,
-}: {
-  postId: number;
-  userId: string;
-}) {
-  const { data, error } = await supabase.rpc('toggle_post_like', {
-    p_post_id: postId,
-    p_user_id: userId,
+      // 포스트 작성자의 아이디도 전달
+      const posts = await fetchPosts({
+        from,
+        to,
+        userId: session!.user.id,
+        authorId,
+      });
+
+      posts.forEach(post => {
+        queryClient.setQueryData(QUERY_KEYS.posts.byId(post.id), post);
+      });
+      return posts.map(post => post.id);
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => {
+      if (lastPage.length < PAGE_SIZE) return undefined;
+      return allPages.length;
+    },
+
+    //옵션들 : stale 상태로 안감
+    staleTime: Infinity,
   });
+}
+```
+
+- `src\apis\post.ts` 매개변수 변경
+
+```ts
+import supabase from '@/lib/supabase/client';
+import { uploadImage } from './image';
+import { PostEntity, UpdatePostEntity } from '@/types/types';
+
+// 1. 글 등록
+export async function createPost(content: string) {
+  const { data, error } = await supabase
+    .from('posts')
+    .insert({ content })
+    .select('*')
+    .single();
   if (error) throw error;
   return data;
 }
-```
 
-## 8. Mutation 구현하기
-
-- `/src/hooks/mutations/post/useToggleLike.ts 파일` 생성
-
-```ts
-import { useMutation } from '@tanstack/react-query';
-import { togglePostLike } from '@/apis/post';
-import { UseMutationCallback } from '@/types/types';
-
-export function useTogglePostLike(callback?: UseMutationCallback) {
-  return useMutation({
-    mutationFn: togglePostLike,
-    onSuccess: () => {
-      if (callback?.onSuccess) callback.onSuccess();
-    },
-    onError: error => {
-      if (callback?.onError) callback.onError(error);
-    },
-  });
-}
-```
-
-## 9. 활용하기
-
-- `/src/components/post/LikeButton.tsx` 업데이트
-
-```tsx
-import { useTogglePostLike } from '@/hooks/mutations/post/useToggleLike';
-import { useSession } from '@/stores/session';
-import { HeartIcon } from 'lucide-react';
-
-interface LikeButtonProps {
-  id: number;
-  likeCount: number;
-}
-
-const LikeButton = ({ id, likeCount }: LikeButtonProps) => {
-  const { mutate: togglePostLike } = useTogglePostLike();
-  const session = useSession();
-
-  const handleLikeToggle = () => {
-    togglePostLike({ postId: id, userId: session!.user.id });
-  };
-  return (
-    <div
-      onClick={handleLikeToggle}
-      className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'
-    >
-      <HeartIcon className='h-4 w-4' />
-      <span>{likeCount}</span>
-    </div>
-  );
+// 2. 이미지와 함께 글 등록
+type PostImageType = {
+  userId: string;
+  content: string;
+  images: File[];
 };
+export async function createPostWithImages({
+  userId,
+  content,
+  images,
+}: PostImageType) {
+  // 단계 1. 포스트 생성
+  const post = await createPost(content);
+  // 단계 2. 이미지 파일들이 있는지 검사함
+  if (images.length === 0) return post;
+  // 단계 3. 이미지 파일들이 존재한다면
+  try {
+    // 파일을 업로드 하는 것은 병렬로 진행함.
+    // imageUrls :  업로드된 URL 목록들을 리턴 받음
+    const imageUrls = await Promise.all(
+      // images 파일 배열에서 하나씩 업로드를 병렬로 진행
+      images.map(file => {
+        // 1. 확장자 추출함.
+        const fileExtension = file.name.split('.').pop() || 'webp';
+        // 2. 고유한 이름을 생성
+        const fileName = `${Date.now()}-${crypto.randomUUID()}.${fileExtension}`;
+        // 3. 파일의 업로드할 경로를 만들어 냄
+        const filePath = `${userId}/${post.id}/${fileName}`;
+        // 4. 파일 업로드 함.
+        return uploadImage({ filePath, file });
+      })
+    );
+    // 단계 4. 포스트를 업데이트 해줌. (업로드된 이미지들의 URL 을 기록해줘야함.)
+    // 별도의 함수로 추출
+    const updatePosts = updatePost({ image_urls: imageUrls, id: post.id });
+    return updatePosts;
+  } catch (error) {
+    // 에러가 발생하면 포스트를 삭제해야함.
+    // 별도의 함수로 추출
+    await deletePost(post.id);
+    throw error;
+  }
+}
 
-export default LikeButton;
-```
+// 3. 이미지 여러개 등록 이후에 포스트 업데이트 함수
 
-## 10. 목록에 likes 상태 표시하기
+export async function updatePost(post: UpdatePostEntity & { id: number }) {
+  const { data, error } = await supabase
+    .from('posts')
+    .update(post)
+    .eq('id', post.id)
+    .select('*')
+    .single();
+  if (error) throw error;
 
-### 10.1. API 업데이트 하기
+  return data;
+}
 
-- `/src/apis/post.ts` 업데이트
+// 4. 업로드 오류시 처리 함.
+export async function deletePost(id: number) {
+  const { data, error } = await supabase
+    .from('posts')
+    .delete()
+    .eq('id', id)
+    .select('*')
+    .single();
 
-```ts
+  if (error) throw error;
+
+  // 삭제된 아이템
+  return data;
+}
+
+// // 5. 포스트 목록 조회
+// export async function fetchPosts() {
+//   const { data, error } = await supabase
+//     .from('posts')
+//     .select('*')
+//     .order('created_at', { ascending: false });
+
+//   if (error) throw error;
+//   return data;
+// }
+
+// 5. 포스트 목록 조회
+export async function fetchPostsall() {
+  const { data, error } = await supabase
+    .from('posts')
+    .select('*, author: profiles!author_id(*)')
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return data;
+}
+
 // 5. 포스트 목록 조회
 export async function fetchPosts({
   from,
   to,
   userId,
+  authorId, // 추가됨
 }: {
   from: number;
   to: number;
   userId: string;
+  authorId?: string; // 추가됨
 }) {
-  const { data, error } = await supabase
+  // authrId 가 있다면 추가적으로 Query 추가
+  // const { data, error } = await supabase
+  const request = supabase
     .from('posts')
     .select('*, author: profiles!author_id(*), myLiked: likes!post_id(*)')
     .eq('myLiked.user_id', userId)
     .order('created_at', { ascending: false })
     .range(from, to);
+  // 추가됨
+  if (authorId) request.eq('author_id', authorId);
+  // 추가됨. await 주의함
+  const { data, error } = await request;
 
   if (error) throw error;
   return data.map(post => ({
@@ -280,9 +487,7 @@ export async function fetchPosts({
     isLiked: post.myLiked && post.myLiked.length > 0,
   }));
 }
-```
 
-```ts
 // 6. 포스트 하나 조회
 export async function fetchPostById({
   postId,
@@ -303,207 +508,229 @@ export async function fetchPostById({
     isLiked: data.myLiked && data.myLiked.length > 0,
   };
 }
-```
 
-### 10.2. 타입에서 Post 에 Like 의 타입도 포함한 형태로 업데이트
-
-- `/src/types/types.ts` 업데이트
-
-```ts
-// 포스트와 프로필 타입 조합
-export type Post = PostEntity & {
-  author: ProfileEntity;
-  isLiked: boolean; // 추가
-};
-```
-
-### 10.3. 호출 수정
-
-- `/src/hooks/queries/useInfinitePostData.ts` 업데이트
-
-```ts
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { QUERY_KEYS } from '@/lib/constants';
-import { fetchPosts } from '@/apis/post';
-import { useSession } from '@/stores/session';
-const PAGE_SIZE = 5;
-
-export function useInfinitePostData() {
-  const queryClient = useQueryClient();
-  // like 추가 적용 : 사용자 정보
-  const session = useSession();
-  return useInfiniteQuery({
-    queryKey: QUERY_KEYS.posts.list,
-    queryFn: async ({ pageParam }) => {
-      const from = pageParam * PAGE_SIZE;
-      const to = from + PAGE_SIZE - 1;
-
-      const posts = await fetchPosts({ from, to, userId: session!.user.id });
-
-      posts.forEach(post => {
-        queryClient.setQueryData(QUERY_KEYS.posts.byId(post.id), post);
-      });
-      return posts.map(post => post.id);
-    },
-    initialPageParam: 0,
-    getNextPageParam: (lastPage, allPages) => {
-      if (lastPage.length < PAGE_SIZE) return undefined;
-      return allPages.length;
-    },
-
-    //옵션들 : stale 상태로 안감
-    staleTime: Infinity,
-  });
-}
-```
-
-- `/src/hooks/queries/usePostByIdData.ts` 업데이트
-
-```ts
-import { useQuery } from '@tanstack/react-query';
-import { QUERY_KEYS } from '@/lib/constants';
-import { fetchPostById } from '@/apis/post';
-import { useSession } from '@/stores/session';
-
-// 매겨변수의 순서가 중요하므로
-export function usePostByIdData({
+// 7. 좋아요 토글
+export async function togglePostLike({
   postId,
-  type,
+  userId,
 }: {
   postId: number;
-  type: 'FEED' | 'DETAIL';
+  userId: string;
 }) {
-  const session = useSession();
-  return useQuery({
-    queryKey: QUERY_KEYS.posts.byId(postId),
-    queryFn: () => fetchPostById({ postId, userId: session!.user.id }),
-    enabled: type === 'FEED' ? false : true,
+  const { data, error } = await supabase.rpc('toggle_post_like', {
+    p_post_id: postId,
+    p_user_id: userId,
   });
+  if (error) throw error;
+  return data;
 }
 ```
 
-## 11. 아이콘에 색칠하기
-
-- Props 추가 `isLiked` : 내가 좋아요 눌렀는지
-
-- `/src/components/post/LikeButton.tsx` 업데이트
+- `
+- `/src/app/(protected)/profile/[id]/page.tsx` : props 전달하기
 
 ```tsx
-import { useTogglePostLike } from '@/hooks/mutations/post/useToggleLike';
-import { useSession } from '@/stores/session';
-import { HeartIcon } from 'lucide-react';
+import PostFeed from '@/components/post/PostFeed';
+import ProfileInfo from '@/components/profile/ProfileInfo';
+import { redirect } from 'next/navigation';
 
-interface LikeButtonProps {
-  id: number;
-  likeCount: number;
-  isLiked: boolean;
+interface ProfileDetailProps {
+  params: {
+    id: string;
+  };
 }
 
-const LikeButton = ({ id, likeCount, isLiked }: LikeButtonProps) => {
-  const { mutate: togglePostLike } = useTogglePostLike();
-  const session = useSession();
-
-  const handleLikeToggle = () => {
-    togglePostLike({ postId: id, userId: session!.user.id });
-  };
+async function ProfileDetail({ params }: ProfileDetailProps) {
+  const { id } = await params;
+  if (!id || id.trim() === '') {
+    redirect('/');
+  }
   return (
-    <div
-      onClick={handleLikeToggle}
-      className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'
-    >
-      <HeartIcon
-        className={`h-4 w-4 ${isLiked ? 'fill-foreground border-foreground' : ''}`}
-      />
-      <span>{likeCount}</span>
+    <div className='flex flex-col gap-10'>
+      {/* 사용자 정보 출력 */}
+      <ProfileInfo userId={id} />
+      <div className='border-b' />
+      {/* 사용자 포스트 리스트 출력 */}
+      <PostFeed authorId={id} />
     </div>
   );
-};
+}
 
-export default LikeButton;
+export default ProfileDetail;
 ```
 
-- `/src/components/post/PostItem.tsx` 업데이트
+### 2.9. `첫화면에 목록 오류 개선`하기
 
-```tsx
-<LikeButton id={post.id} likeCount={post.like_count} isLiked={post.isLiked} />
-```
-
-## 12. 낙관적 업데이트
-
-- `미리 사용자의 예상을을 적용` 후 사후 처리 진행
-- 명령을 실행할 때 미리 캐시를 업데이트 해 준다.
-- `onMutate` 에 핸들러에 미리 적용함.
-- `/src/hooks/mutations/post/useToggleLike.ts`
+- `/src/lib/constants.ts` 쿼리키 추가
 
 ```ts
-import { togglePostLike } from '@/apis/post';
-import { QUERY_KEYS } from '@/lib/constants';
-import { Post, UseMutationCallback } from '@/types/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+ posts: {
+    all: ['posts'],
+    list: ['posts', 'list'],
+    byId: (postId: number) => ['posts', 'byId', postId],
+    // 추가됨
+    userList: (userId: string) => ['posts', 'userList', userId],
+  },
+```
 
-export function useTogglePostLike(callback?: UseMutationCallback) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: togglePostLike,
-    // onMutate 에서는 mutate 함수의 매개변수를 받을 수 있다.
-    onMutate: async ({ postId }) => {
-      // 캐시를 업데이트해서 렌더링 시켜줌.
-      // 쿼리를 가져오기 중지 : key 값을 이용함.
-      await queryClient.cancelQueries({
-        queryKey: QUERY_KEYS.posts.byId(postId),
-      });
-      // 이전에 값을 보관해줌. 오류시 복원의 용도로 활용
-      const prevPost = queryClient.getQueryData<Post>(
-        QUERY_KEYS.posts.byId(postId)
-      );
-      // 우선 캐시를 마치 원하는 결과가 반영된 것처럼 캐시를 업데이트
-      queryClient.setQueryData<Post>(QUERY_KEYS.posts.byId(postId), post => {
-        if (!post) throw new Error(`해당하는 포스트가 존재하지 않습니다.`);
-        return {
-          ...post,
-          isLiked: !post.isLiked,
-          like_count: post.isLiked ? post.like_count - 1 : post.like_count + 1,
-        };
-      });
+- `/src/hooks/useInfinitePostData.ts` 업데이트
 
-      return { prevPost };
-    },
+```ts
+ // queryKey: QUERY_KEYS.posts.list,
+    queryKey: !authorId
+      ? QUERY_KEYS.posts.list
+      : QUERY_KEYS.posts.userList(authorId),
+```
 
-    onSuccess: () => {
-      if (callback?.onSuccess) callback.onSuccess();
-    },
-    onError: (error, _, context) => {
-      // 타입 좁히기로 잘 접근해줌.
-      if (context && context?.prevPost) {
-        queryClient.setQueryData<Post>(
-          QUERY_KEYS.posts.byId(context.prevPost.id),
-          context.prevPost
-        );
-      }
+### 2.10. UI 개선
 
-      if (callback?.onError) callback.onError(error);
-    },
-  });
+- 스크롤바 위치 개선
+- `/src/components/profile/ProfileInfo.tsx` 추가
+
+```tsx
+useEffect(() => {
+  window.scrollTo({ top: 0 });
+}, []);
+```
+
+## 3. 프로필 및 로그아웃 버튼 구현하기
+
+- `/src/app/layout.tsx`
+- 수정전 코드
+
+```tsx
+<Image
+  src={userImage}
+  alt='사용자 이미지'
+  width={24}
+  height={24}
+  className='h-6'
+/>
+```
+
+- 수정후
+
+```tsx
+<ProfileButton />
+```
+
+### 3.1. 컴포넌트로 추출하기
+
+- `/src/components/header 폴더` 생성
+- `/src/components/header/ProfileButton.tsx 파일` 생성
+
+```tsx
+import Image from 'next/image';
+import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
+
+export default function ProfileButton() {
+  return (
+    <div>
+      <Image
+        src={defaultAvatar}
+        alt='사용자 이미지'
+        width={24}
+        height={24}
+        className='h-6'
+      />
+    </div>
+  );
 }
 ```
 
-## 13. RLS 적용하기
+### 3.2. 프로필 버튼 컴포넌트 업데이트
 
-- supabase > tables > likes
-- Authentication > Policies > Enable RLS 버튼 > 확인
-- Authentication > Policies > Create policy 버튼 > 확인
-- `Users can select own like` > `SELECT` > `authenticated` > `(select auth.uid()) = user_id` > Save Policy 버튼
+- `/src/components/header/ProfileButton.tsx` 업데이트
 
-  <img width="521" height="626" alt="Image" src="https://github.com/user-attachments/assets/8392ae38-7d5a-47d4-bfcd-5c08e85f7dde" />
+```tsx
+'use client';
+import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
+import { useSession } from '@/stores/session';
+import { PopoverClose } from '@radix-ui/react-popover';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import Image from 'next/image';
+import useProfileData from '@/hooks/queries/useProfileData';
+import { useSignOut } from '@/hooks/auth/useSignOut';
+import { redirect } from 'next/navigation';
+import Link from 'next/link';
 
-- `Users can insert own like` > `INSERT` > `authenticated` > `(select auth.uid()) = user_id` > Save Policy 버튼
+export default function ProfileButton() {
+  const session = useSession();
+  const { data: profile } = useProfileData(session?.user.id);
 
-  <img width="508" height="542" alt="Image" src="https://github.com/user-attachments/assets/dba8eeb5-6e82-4e2b-ac2e-5f03580be135" />
+  if (!session) return null;
+  return (
+    <Popover>
+      <PopoverTrigger>
+        <Image
+          src={profile?.avatar_url || defaultAvatar}
+          alt='기본 아바타'
+          width={24}
+          height={24}
+          className='h-6 w-6 rounded-full object-cover cursor-pointer'
+        />
+      </PopoverTrigger>
+      <PopoverContent className='flex w-40 flex-col p-0'>
+        <PopoverClose asChild>
+          <Link href={`/profile/${session.user.id}`}>
+            <div className='hover:bg-muted cursor-pointer px-4 py-3 text-sm'>
+              프로필
+            </div>
+          </Link>
+        </PopoverClose>
+        <PopoverClose asChild>
+          <div className='hover:bg-muted cursor-pointer px-4 py-3 text-sm'>
+            로그아웃
+          </div>
+        </PopoverClose>
+      </PopoverContent>
+    </Popover>
+  );
+}
+```
 
-- `Users can update own like` > `UPDATE` > `authenticated` > `(select auth.uid()) = user_id`> `(select auth.uid()) = user_id` > Save Policy 버튼
+### 3.3. 로그아웃 구현하기
 
-  <img width="517" height="664" alt="Image" src="https://github.com/user-attachments/assets/ea6c8e1e-3d8a-4549-b992-34749e68b201" />
+- `/src/apis/auth.ts` 기능추가
 
-- `Users can delete own like` > `DELETE` > `authenticated` > `(select auth.uid()) = user_id` > Save Policy 버튼
+```ts
+// 로그아웃
+export async function signOut() {
+  const { error } = await supabase.auth.signOut();
+  if (error) {
+    await supabase.auth.signOut({
+      scope: 'local',
+    });
+  }
+}
+```
 
-  <img width="508" height="557" alt="Image" src="https://github.com/user-attachments/assets/74184106-574a-4af4-958d-78dca60e8a0f" />
+```tsx
+<div
+  onClick={signOut}
+  className='hover:bg-muted cursor-pointer px-4 py-3 text-sm'
+>
+  로그아웃
+</div>
+```
+
+### 3.4. 로그아웃 성공시 화면이동하기
+
+- `/src/components/provider/SessionProvider.tsx` 기능 추가
+
+```tsx
+useEffect(() => {
+  // 사용자가 로그인, 로그아웃을 하면 자동실행 이벤트 핸들러
+  supabase.auth.onAuthStateChange((event, session) => {
+    setSession(session);
+    // 로그아웃 진행시에는
+    if (event === 'SIGNED_OUT') {
+      redirect(`/signin`);
+    }
+  });
+}, [session]);
+```

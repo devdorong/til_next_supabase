@@ -15,6 +15,7 @@ import DeletePostButton from './DeletePostButton';
 import EditPostItemButton from './EditPostItemButton';
 import LikeButton from './LikeButton';
 import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
+import Link from 'next/link';
 
 export default function PostItem({ postId }: { postId: number }) {
   // 내가 만든 post 인지 확인
@@ -34,17 +35,18 @@ export default function PostItem({ postId }: { postId: number }) {
 
   return (
     <div className='flex flex-col gap-4 border-b pb-8'>
-      {/* 1. 유저 정보, 수정/삭제 버튼 */}
       <div className='flex justify-between'>
-        {/* 1-1. 유저 정보 */}
         <div className='flex items-start gap-4'>
-          <Image
-            src={post.author.avatar_url || defaultAvatar}
-            alt={`${post.author.nickname}의 프로필 이미지`}
-            className='h-10 w-10 rounded-full object-cover'
-            width={40}
-            height={40}
-          />
+          {/* 사용자 페이지 이동하기 */}
+          <Link href={`/profile/${post.author.id}`}>
+            <Image
+              src={post.author.avatar_url || defaultAvatar}
+              alt={`${post.author.nickname}의 프로필 이미지`}
+              className='h-10 w-10 rounded-full object-cover'
+              width={40}
+              height={40}
+            />
+          </Link>
           <div>
             <div className='font-bold hover:underline'>
               {post.author.nickname}
@@ -55,7 +57,6 @@ export default function PostItem({ postId }: { postId: number }) {
           </div>
         </div>
 
-        {/* 1-2. 수정/삭제 버튼 */}
         <div className='text-muted-foreground flex text-sm'>
           {isMine && (
             <>
@@ -97,7 +98,11 @@ export default function PostItem({ postId }: { postId: number }) {
           <HeartIcon className='h-4 w-4' />
           <span>0</span>
         </div> */}
-        <LikeButton id={post.id} likeCount={post.like_count} isLiked={post.isLiked} />
+        <LikeButton
+          id={post.id}
+          likeCount={post.like_count}
+          isLiked={post.isLiked}
+        />
 
         {/* 3-2. 댓글 버튼 */}
         <div className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'>

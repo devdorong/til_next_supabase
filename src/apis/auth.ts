@@ -35,6 +35,15 @@ export async function signInWithEmail({
   return data;
 }
 
+// 로그아웃
+export async function signOut() {
+  const { error } = await supabase.auth.signOut();
+  if (error) {
+    await supabase.auth.signOut({
+      scope: 'local',
+    });
+  }
+}
 // 소셜 로그인
 
 export async function signInWithOAuth(provider: Provider) {

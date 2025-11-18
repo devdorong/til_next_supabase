@@ -1,4 +1,5 @@
 'use client';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSignIn } from '@/hooks/auth/useSignIn';
@@ -6,11 +7,20 @@ import { useSignInWithGoogle } from '@/hooks/auth/useSignInWithGoogle';
 import { useSignInWithKakao } from '@/hooks/auth/useSignInWithKakao';
 import { getErrorMessage } from '@/lib/error';
 import Link from 'next/link';
+import { useSession } from '@/stores/session';
 import { redirect } from 'next/navigation';
-import React, { useState } from 'react';
 import { toast } from 'sonner';
 
 function SignIn() {
+  // 로그인 이후 이동
+  // 이미 로그인된 사용자는 홈으로 리다이렉트
+  const session = useSession();
+  useEffect(() => {
+    if (session) {
+      redirect('/');
+    }
+  }, [session]);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -66,6 +76,7 @@ function SignIn() {
   const handleSignWithGoogle = () => {
     mutateGoogle('google');
   };
+
   return (
     <div className='flex flex-col gap-8'>
       <div className='text-xl font-bold'>로그인</div>
