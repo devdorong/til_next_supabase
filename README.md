@@ -1,451 +1,54 @@
-# 댓글 UI
+# comments 테이블 작업
 
-## 1. 포스트 리스트 아이템 클릭시 상세페이지로 이동
+## 1. 테이블 설정
 
-- `/src/components/post/PostItem.tsx` 업데이트
+- 테이블 명 : `commnets`
+- RLS : `활성화`
 
-### 1.1. 내용을 클릭시 상세페이지로 이동하기
+- 전체 테이블 컬럼 및 FK
+  <img width="574" height="635" alt="Image" src="https://github.com/user-attachments/assets/9972acf2-3c53-4a96-b429-6390ae80aa0a" />
 
-```tsx
-<Link href={`/post/${post.id}`}>
-  <div className='line-clamp-2 wrap-break-word whitespace-pre-wrap'>
-    {post.content}
-  </div>
-</Link>
+### 1.1. 컬럼 설정
+
+- `id` : 기본대로 둠
+- `created_at` : 기본대로 둠
+- `content` : `text`, `Set as Empty String`, `Not Null`
+- `author_id` : `uuid`, `auth.uid()` `Not Null`
+- `content` : `int8`, `null`, `Not Null`
+
+### 1.2. FK 설정
+
+- `public` > `posts` > public.comments : `post_id` > public.posts : `id` > `Cascade` > `Cascade` > 저장
+
+- `public` > `profiles` > public.comments : `author_id` > public.profiles : `id` > `Cascade` > `Cascade` > 저장
+
+### 1.3. RLS 설정
+
+- `Authentication` > `Policies` > `comments` > Create Policy 버튼
+
+- `Anyone can select comment` > `SELECT` > `Default` > `true` > 저장버튼
+- `Users can insert comment` > `INSERT` > `authnicated` > `(select auth.uid()) = author_id` > 저장버튼
+- `Users can update comment` > `UPDATE` > `authnicated` > `(select auth.uid()) = author_id` > `(select auth.uid()) = author_id` > 저장버튼
+- `Users can delete comment` > `DELETE` > `authnicated` > `(select auth.uid()) = author_id` > 저장버튼
+
+## 2. 타입 생성
+
+- Supabase 로그인 후 진행
+
+```bash
+npx supabase login
+npm run generate-types
 ```
 
-### 1.2. 댓글달기 버튼 클릭시 상세페이지로 이동하기
+### 3. 타입 정리
 
-```tsx
-{
-  /* 3-2. 댓글 버튼 */
-}
-<Link href={`/post/${post.id}`}>
-  <div className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'>
-    <MessageCircle className='h-4 w-4' />
-    <span>댓글 달기</span>
-  </div>
-</Link>;
-```
+- `/src/types/types.ts` 
 
-## 2. 상세화면 UI
-
-- `/src/app/(protected)/post/[id]/page.tsx` 업데이트
-
-```tsx
-import PostItem from '@/components/post/PostItem';
-import { redirect } from 'next/navigation';
-
-interface PostDetailPageProps {
-  params: {
-    id: string;
-  };
-}
-
-async function PostDetailPage({ params }: PostDetailPageProps) {
-  const { id } = await params;
-  if (!id || id.trim() === '') {
-    redirect('/');
-  }
-
-  return (
-    <div>
-      <PostItem postId={Number(id)} />
-    </div>
-  );
-}
-
-export default PostDetailPage;
-```
-
-## 3. 새로고침시 캐시 적용하기
-
-- 상세화면에서 렌더링 되는 경우에만
-- 캐시데이터 말고, 서버에서 직접 불러오기 적용
-- `/src/components/post/PostItem.tsx` 업데이트
-
-### 3.1. PostItem 에 props 추가
-
-```tsx
-export default function PostItem({
-  postId,
-  type,
-}: {
-  postId: number;
-  type: 'FEED' | 'DETAIL';
-}) {
-  const {
-    data: post,
-    isPending,
-    error,
-    // } = usePostByIdData({ postId, type: 'FEED' });
-    // type 을 외부로 부터 전달 받도록 구성
-  } = usePostByIdData({ postId, type });
-}
-```
-
-- `src\app\(protected)\post\[id]\page.tsx` 업데이트
-
-```tsx
-import PostItem from '@/components/post/PostItem';
-import { redirect } from 'next/navigation';
-
-interface PostDetailPageProps {
-  params: {
-    id: string;
-  };
-}
-
-async function PostDetailPage({ params }: PostDetailPageProps) {
-  const { id } = await params;
-  if (!id || id.trim() === '') {
-    redirect('/');
-  }
-
-  return (
-    <div>
-      <PostItem postId={Number(id)} type='DETAIL' />
-    </div>
-  );
-}
-
-export default PostDetailPage;
-```
-
-- `src\components\post\PostFeed.tsx` 업데이트
-
-```tsx
-<PostItem key={postId} postId={postId} type='FEED' />
-```
-
-## 4. Props 의 type 값에 따른 UI 적용
-
-- `src\components\post\PostItem.tsx` 업데이트
-
-```tsx
-<div className={`flex flex-col gap-4 pb-8 ${type === 'FEED' && 'border-b'}`}>
-  ...
-  {type === 'FEED' ? (
-    <Link href={`/post/${post.id}`}>
-      <div className='line-clamp-2 wrap-break-word whitespace-pre-wrap'>
-        {post.content}
-      </div>
-    </Link>
-  ) : (
-    <div className='wrap-break-word whitespace-pre-wrap'>{post.content}</div>
-  )}
-  ...
-</div>
-```
-
-- 전체 코드
-
-```tsx
-'use client';
-import {
-  Carousel,
-  CarouselContent,
-  CarouselItem,
-} from '@/components/ui/carousel';
-import { usePostByIdData } from '@/hooks/queries/usePostByIdData';
-import { formatTimeAgo } from '@/lib/time';
-import { useSession } from '@/stores/session';
-import { MessageCircle } from 'lucide-react';
-import Image from 'next/image';
-import FallBack from '../FallBack';
-import Loader from '../Loader';
-import DeletePostButton from './DeletePostButton';
-import EditPostItemButton from './EditPostItemButton';
-import LikeButton from './LikeButton';
-import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
-import Link from 'next/link';
-
-export default function PostItem({
-  postId,
-  type,
-}: {
-  postId: number;
-  type: 'FEED' | 'DETAIL';
-}) {
-  const session = useSession();
-  const userId = session?.user.id;
-  const {
-    data: post,
-    isPending,
-    error,
-    // } = usePostByIdData({ postId, type: 'FEED' });
-    // type 을 외부로 부터 전달 받도록 구성
-  } = usePostByIdData({ postId, type });
-
-  if (isPending) return <Loader />;
-  if (error) return <FallBack />;
-
-  const isMine = userId === post.author.id;
-
-  return (
-    <div
-      className={`flex flex-col gap-4 pb-8 ${type === 'FEED' && 'border-b'}`}
-    >
-      <div className='flex justify-between'>
-        <div className='flex items-start gap-4'>
-          <Link href={`/profile/${post.author.id}`}>
-            <Image
-              src={post.author.avatar_url || defaultAvatar}
-              alt={`${post.author.nickname}의 프로필 이미지`}
-              className='h-10 w-10 rounded-full object-cover'
-              width={40}
-              height={40}
-            />
-          </Link>
-          <div>
-            <Link href={`/profile/${post.author.id}`}>
-              <div className='font-bold hover:underline'>
-                {post.author.nickname}
-              </div>
-            </Link>
-            <div className='text-muted-foreground text-sm'>
-              {formatTimeAgo(post.created_at)}
-            </div>
-          </div>
-        </div>
-
-        <div className='text-muted-foreground flex text-sm'>
-          {isMine && (
-            <>
-              <EditPostItemButton {...post} />
-              <DeletePostButton id={post.id} />
-            </>
-          )}
-        </div>
-      </div>
-
-      <div className='flex cursor-pointer flex-col gap-5'>
-        {type === 'FEED' ? (
-          <Link href={`/post/${post.id}`}>
-            <div className='line-clamp-2 wrap-break-word whitespace-pre-wrap'>
-              {post.content}
-            </div>
-          </Link>
-        ) : (
-          <div className='wrap-break-word whitespace-pre-wrap'>
-            {post.content}
-          </div>
-        )}
-
-        <Carousel>
-          <CarouselContent>
-            {post.image_urls?.map((url, index) => (
-              <CarouselItem className={`basis-3/5`} key={index}>
-                <div className='overflow-hidden rounded-xl'>
-                  <img
-                    src={url}
-                    className='h-full max-h-[350px] w-full object-cover'
-                  />
-                </div>
-              </CarouselItem>
-            ))}
-          </CarouselContent>
-        </Carousel>
-      </div>
-
-      <div className='flex gap-2'>
-        <LikeButton
-          id={post.id}
-          likeCount={post.like_count}
-          isLiked={post.isLiked}
-        />
-
-        <Link href={`/post/${post.id}`}>
-          <div className='hover:bg-muted flex cursor-pointer items-center gap-2 rounded-xl border p-2 px-4 text-sm'>
-            <MessageCircle className='h-4 w-4' />
-            <span>댓글 달기</span>
-          </div>
-        </Link>
-      </div>
-    </div>
-  );
-}
-```
-
-## 5. Comment 컴포넌트 만들기
-
-- `/src/components/comment 폴더` 생성
-
-### 5.1. 에디터
-
-- `/src/components/comment/CommentEditor.tsx 파일` 생성
-
-```tsx
-import { Textarea } from '@/components/ui/textarea';
-import { Button } from '@/components/ui/button';
-
-export default function CommentEditor() {
-  return (
-    <div className='flex flex-col gap-2'>
-      <Textarea />
-      <div className='flex justify-end'>
-        <Button>작성</Button>
-      </div>
-    </div>
-  );
-}
-```
-
-### 5.2. 아이템
-
-- `/src/components/comment/CommentItem.tsx 파일` 생성
-
-```tsx
-import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
-import Image from 'next/image';
-import Link from 'next/link';
-
-export default function CommentItem() {
-  return (
-    <div className={'flex flex-col gap-8  border-b pb-5'}>
-      <div className='flex items-start gap-4'>
-        <Link href={'#'}>
-          <div className='flex h-full flex-col'>
-            <Image
-              className='h-10 w-10 rounded-full object-cover'
-              src={defaultAvatar}
-              width={40}
-              height={40}
-              alt='사용자아바타'
-            />
-          </div>
-        </Link>
-        <div className='flex w-full flex-col gap-2'>
-          <div className='font-bold'>작성자의 이름</div>
-          <div>댓글 컨텐츠</div>
-          <div className='text-muted-foreground flex justify-between text-sm'>
-            <div className='flex items-center gap-2'>
-              <div className='cursor-pointer hover:underline'>댓글</div>
-              <div className='bg-border h-[13px] w-0.5'></div>
-              <div>10분 전</div>
-            </div>
-            <div className='flex items-center gap-2'>
-              <div className='cursor-pointer hover:underline'>수정</div>
-              <div className='bg-border h-[13px] w-0.5'></div>
-              <div className='cursor-pointer hover:underline'>삭제</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-```
-
-### 5.3. 리스트
-
-- `/src/components/comment/CommentList.tsx 파일` 생성
-
-```tsx
-import CommentItem from '@/components/comment/CommentItem';
-
-export default function CommentList() {
-  return (
-    <div className='flex flex-col gap-5'>
-      <CommentItem />
-      <CommentItem />
-      <CommentItem />
-    </div>
-  );
-}
-```
-
-### 5.4. 배치하기
-
-- `/src/app/(protected)/post/[id]/page.tsx
-
-```tsx
-import CommentEditor from '@/components/comment/commentEditor';
-import CommentList from '@/components/comment/CommentList';
-import PostItem from '@/components/post/PostItem';
-import { redirect } from 'next/navigation';
-
-interface PostDetailPageProps {
-  params: {
-    id: string;
-  };
-}
-
-async function PostDetailPage({ params }: PostDetailPageProps) {
-  const { id } = await params;
-  if (!id || id.trim() === '') {
-    redirect('/');
-  }
-
-  return (
-    <div className='flex flex-col gap-5'>
-      <PostItem postId={Number(id)} type='DETAIL' />
-      <CommentEditor />
-      <CommentList />
-    </div>
-  );
-}
-
-export default PostDetailPage;
-```
-
-## 6. 기능 테스트
-
-### 6.1. 수정 기능 정상
-
-### 6.2. 삭제 기능 수정하기
-
-- 삭제시 `/` 이동시킴
-- `src\components\post\DeletePostButton.tsx` 업데이트
-- `ridirect`는 서버에서만 사용가능, 지금 위치는 client 이므로, `useRouter` 를 사용해줌
-
-```tsx
-'use client';
-import { Button } from '@/components/ui/button';
-import { useDeletePost } from '@/hooks/mutations/post/useDeletePost';
-import { useOpenAlertModal } from '@/stores/alertModalStore';
-import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
-
-export default function DeletePostButton({ id }: { id: number }) {
-  const openAlertModal = useOpenAlertModal();
-  // Next.js 의 navigation
-  const router = useRouter();
-
-  const { mutate: deletePost, isPending: isDeletePostPending } = useDeletePost({
-    onSuccess: () => {
-      // 현재 웹브라우저의 URI 를 읽어들이고
-      // 만약 경로에 /post/아이디가 있다면
-      // 상세 페이지로 판단하고 / 경로로 이동함
-      const pathName = window.location.pathname;
-      if (pathName.includes(`/post/${id}`)) router.push('/');
-    },
-    onError: error => {
-      toast.error('포스트 삭제에 실패하였습니다.', {
-        position: 'top-center',
-      });
-    },
-  });
-
-  const handleDeleteClick = () => {
-    openAlertModal({
-      title: '게시글 삭제',
-      description: '삭제된 포스트는 되돌릴 수 없습니다. 정말 삭제하시겠습니까?',
-      onPositive: () => {
-        // 포스트 삭제 요청
-        deletePost(id);
-      },
-    });
-  };
-  return (
-    <Button
-      className='cursor-pointer'
-      variant={'ghost'}
-      onClick={handleDeleteClick}
-      disabled={isDeletePostPending}
-    >
-      삭제
-    </Button>
-  );
-}
+```ts
+export type CommentEntity = Database['public']['Tables']['comments']['Row'];
+export type InsertCommentEntity =
+  Database['public']['Tables']['comments']['Insert'];
+export type UpdateCommentEntity =
+  Database['public']['Tables']['comments']['Update'];
+export type CommentTableEntity = Database['public']['Tables']['comments'];
 ```
