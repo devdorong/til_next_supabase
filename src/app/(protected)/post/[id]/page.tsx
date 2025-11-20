@@ -1,4 +1,4 @@
-import CommentEditor from '@/components/comment/commentEditor';
+import CommentEditor from '@/components/comment/CommentEditor';
 import CommentList from '@/components/comment/CommentList';
 import PostItem from '@/components/post/PostItem';
 import { redirect } from 'next/navigation';
@@ -9,8 +9,9 @@ interface PostDetailPageProps {
   };
 }
 
-async function PostDetailPage({ params }: PostDetailPageProps) {
-  const { id } = await params;
+async function PostDetailPage(props: PostDetailPageProps) {
+  const params = await props.params;
+  const { id } = params;
   if (!id || id.trim() === '') {
     redirect('/');
   }
@@ -18,8 +19,8 @@ async function PostDetailPage({ params }: PostDetailPageProps) {
   return (
     <div className='flex flex-col gap-5'>
       <PostItem postId={Number(id)} type='DETAIL' />
-      <CommentEditor />
-      <CommentList />
+      <CommentEditor type='CREATE' postId={Number(id)} />
+      <CommentList postId={Number(id)} />
     </div>
   );
 }
