@@ -1,17 +1,18 @@
 'use client';
+import useDeleteComment from '@/hooks/mutations/comment/useDeleteComment';
 import { formatTimeAgo } from '@/lib/time';
+import { useOpenAlertModal } from '@/stores/alertModalStore';
 import { useSession } from '@/stores/session';
-import { Comment } from '@/types/types';
+import { NestedComment } from '@/types/types';
+import { CornerDownRight } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import CommentEditor from './CommentEditor';
 import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
-import useDeleteComment from '@/hooks/mutations/comment/useDeleteComment';
-import { toast } from 'sonner';
-import { useOpenAlertModal } from '@/stores/alertModalStore';
 
-export default function CommentItem(comment: Comment) {
+export default function CommentItem(comment: NestedComment) {
   const session = useSession();
 
   // 삭제 mutation 활용하기
@@ -28,6 +29,13 @@ export default function CommentItem(comment: Comment) {
   const openAlertModal = useOpenAlertModal();
 
   const [iseEditing, setIsEditing] = useState(false);
+
+  // 대댓글 상태관리
+  const [isReplying, setIsReplying] = useState(false);
+  const toggleReply = () => {
+    setIsReplying(prev => !prev);
+  };
+
   const toggleEditing = () => {
     setIsEditing(prev => !prev);
   };
@@ -44,8 +52,16 @@ export default function CommentItem(comment: Comment) {
 
   const isMine = session?.user.id === comment.author.id;
 
+  // UI / UX 적용 : 일반적 댓글인지, 대댓글인지를 정의함
+  const isRootComment = comment.parentComment === undefined;
+
+  // 대댓글의 해시태그 출력
+  const isOverTowLevels = comment.parent_comment_id !== comment.root_comment_id;
+
   return (
-    <div className={'flex flex-col gap-8  border-b pb-5'}>
+    <div
+      className={`flex flex-col gap-8 pb-5 ${isRootComment ? 'border-b' : 'ml-6'}`}
+    >
       <div className='flex items-start gap-4'>
         <Link href={'#'}>
           <div className='flex h-full flex-col'>
@@ -71,14 +87,25 @@ export default function CommentItem(comment: Comment) {
               />
             </>
           ) : (
-            <>
+            <div className='flex gap-2'>
+              {isOverTowLevels && (
+                <span className='font-bold text-blue-500'>
+                  @{comment.parentComment?.author.nickname}
+                </span>
+              )}
               <div>{comment.content}</div>
-            </>
+            </div>
           )}
 
           <div className='text-muted-foreground flex justify-between text-sm'>
             <div className='flex items-center gap-2'>
-              <div className='cursor-pointer hover:underline'>댓글</div>
+              {/* 대댓글 버튼 수정 */}
+              <div
+                onClick={toggleReply}
+                className='cursor-pointer hover:underline'
+              >
+                댓글
+              </div>
               <div className='bg-border h-[13px] w-0.5'></div>
               <div>{formatTimeAgo(comment.created_at)}</div>
             </div>
@@ -104,6 +131,29 @@ export default function CommentItem(comment: Comment) {
           </div>
         </div>
       </div>
+      {isReplying && (
+        <div className='felx flex-col gap-2'>
+          <CommentEditor
+            type='REPLY'
+            postId={comment.post_id}
+            parentCommentId={comment.id}
+            rootCommentId={comment.root_comment_id || comment.id}
+            onClose={toggleReply}
+          />
+        </div>
+      )}
+
+      {/* children 댓글 목록 출력 */}
+      {comment.children.map(comment => (
+        <div key={comment.id} className='flex items-start'>
+          <div>
+            <CornerDownRight />
+          </div>
+          <div className='flex-1'>
+            <CommentItem key={comment.id} {...comment} />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

@@ -11,13 +11,23 @@ type CreateMode = {
   type: 'CREATE';
   postId: number;
 };
+
 type EditMode = {
   type: 'EDIT';
   commentId: number;
   initialContent: string;
   onClose: () => void;
 };
-type Props = CreateMode | EditMode;
+
+type ReplyMode = {
+  type: 'REPLY';
+  postId: number;
+  parentCommentId: number;
+  rootCommentId: number;
+  onClose: () => void;
+};
+
+type Props = CreateMode | EditMode | ReplyMode;
 
 export default function CommentEditor(props: Props) {
   // mutation 활용
@@ -25,6 +35,8 @@ export default function CommentEditor(props: Props) {
     useCreateComment({
       onSuccess: () => {
         setContent('');
+        // 대댓글 창이 보이면 닫아준다.
+        if (props.type === 'REPLY') props.onClose();
       },
       onError: error => {
         toast.error('댓글 등록에 실패했습니다.', { position: 'top-center' });
@@ -42,7 +54,6 @@ export default function CommentEditor(props: Props) {
       },
     });
 
-
   const [content, setContent] = useState('');
 
   const handleSaveComment = () => {
@@ -50,11 +61,20 @@ export default function CommentEditor(props: Props) {
     // 요청을 보내서 Insert 진행함.
     if (props.type === 'CREATE') {
       createComment({ postId: props.postId, content });
-    } else {
+    } else if (props.type === 'EDIT') {
       // update 실행
       updateComment({ id: props.commentId, content });
+    } else if (props.type === 'REPLY') {
+      // 대댓글 처리
+      createComment({
+        postId: props.postId,
+        content,
+        parentCommentId: props.parentCommentId,
+        rootCommentId: props.rootCommentId,
+      });
     }
   };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter') {
       handleSaveComment();
@@ -79,7 +99,7 @@ export default function CommentEditor(props: Props) {
         onKeyDown={handleKeyDown}
       />
       <div className='flex justify-end gap-2'>
-        {props.type === 'EDIT' && (
+        {props.type !== 'CREATE' && (
           <Button variant='secondary' onClick={() => props.onClose()}>
             취소
           </Button>
