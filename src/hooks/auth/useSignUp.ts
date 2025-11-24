@@ -5,10 +5,18 @@ import { useMutation } from '@tanstack/react-query';
 export function useSignUp(callback?: UseMutationCallback) {
   return useMutation({
     mutationFn: signUpWithEmail,
-    // 자동으로 error 전달 받음
+    onMutate: () => {
+      if (callback?.onMutate) callback.onMutate();
+    },
+    onSuccess: () => {
+      if (callback?.onSuccess) callback.onSuccess();
+    },
     onError: error => {
-      console.error(error);
+      console.error(error.message);
       if (callback?.onError) callback.onError(error);
+    },
+    onSettled: () => {
+      if (callback?.onSettled) callback.onSettled();
     },
   });
 }

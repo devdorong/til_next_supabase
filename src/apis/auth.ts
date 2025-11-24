@@ -14,6 +14,9 @@ export async function signUpWithEmail({
   // 이 부분이 에러 정보를 뿌림
   if (error) throw error;
 
+  // 강제로 로그아웃 시키기
+  await signOut();
+
   return data;
 }
 

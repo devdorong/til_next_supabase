@@ -55,7 +55,7 @@ export default function SessionProvider({ children }: SessionProviderProps) {
       isMounted = false;
       subscription.unsubscribe(); // 이벤트 감지 해제
     };
-  }, [session, router]);
+  }, [router]);
 
   if (!isSessionLoaded) return <GlobalLoading />;
   if (isProfileLoading) return <GlobalLoading />;
