@@ -7,6 +7,7 @@ import defaultAvatar from '/public/assets/icons/default-avatar.jpg';
 import Image from 'next/image';
 import EditProfileButton from './EditProfileButton';
 import { useSession } from '@/stores/session';
+import DeleteProfileButton from './DeleteProfileButton';
 
 export default function ProfileInfo({ userId }: { userId: string }) {
   // 세션정보 참조하기
@@ -41,7 +42,12 @@ export default function ProfileInfo({ userId }: { userId: string }) {
         <div className='text-muted-foreground'>{profile?.role}</div>
       </div>
       {/* 프로필 수정 */}
-      {isMine && <EditProfileButton />}
+      {isMine && (
+        <div className='flex items-center gap-2'>
+          <EditProfileButton />
+          <DeleteProfileButton />
+        </div>
+      )}
     </div>
   );
 }
