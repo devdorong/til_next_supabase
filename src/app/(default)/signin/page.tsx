@@ -57,7 +57,11 @@ function SignIn() {
       },
     });
 
-  const handleKeyDown = () => {};
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      handleSignInWithEmail();
+    }
+  };
   // 이메일로 로그인
   const handleSignInWithEmail = () => {
     if (!email.trim() || !password.trim()) return;
