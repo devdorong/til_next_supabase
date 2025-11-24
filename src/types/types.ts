@@ -50,3 +50,6 @@ export type UseMutationCallback = {
   onMutate?: () => void;
   onSettled?: () => void;
 };
+
+// Theme 타입 정의
+export type Theme = 'system' | 'light' | 'dark';

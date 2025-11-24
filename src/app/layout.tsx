@@ -1,14 +1,14 @@
+import ProfileButton from '@/components/header/ProfileButton';
+import ThemeButton from '@/components/header/ThemeButton';
+import ModalProvider from '@/components/providers/ModalProvider';
 import QueryProvider from '@/components/providers/QueryProvider';
-import { ClipboardCheck, List, Moon, Sun } from 'lucide-react';
+import SessionProvider from '@/components/providers/SessionProvider';
+import ToastProvider from '@/components/providers/ToastProvider';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import Image from 'next/image';
 import Link from 'next/link';
 import './globals.css';
-import ToastProvider from '@/components/providers/ToastProvider';
-import SessionProvider from '@/components/providers/SessionProvider';
-import ModalProvider from '@/components/providers/ModalProvider';
-import ProfileButton from '@/components/header/ProfileButton';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -34,7 +34,35 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang='ko'>
+    <html lang='ko' suppressHydrationWarning>
+      {/* 추가 */}
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function() {
+                try {
+                  const stored = localStorage.getItem('ThemeStore');
+                  if (stored) {
+                    const parsed = JSON.parse(stored);
+                    const themeValue = parsed?.state?.theme || parsed?.theme || 'light';
+                    const htmlTag = document.documentElement;
+                    htmlTag.classList.remove('dark', 'light');
+                    
+                    if (themeValue === 'system') {
+                      const isDarkTheme = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                      htmlTag.classList.add(isDarkTheme ? 'dark' : 'light');
+                    } else {
+                      htmlTag.classList.add(themeValue);
+                    }
+                  }
+                } catch (e) {
+                  console.error('Theme initialization error:', e);
+                }
+              })()`,
+          }}
+        />
+      </head>
+
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
@@ -58,10 +86,9 @@ export default function RootLayout({
                         <div className='font-bold'>SNS 서비스</div>
                       </Link>
                       <div className='flex items-center gap-5'>
-                        <div className='hover:bg-muted cursor-pointer rounded-full p-2'>
-                          <Sun />
-                          <Moon className='hidden' />
-                        </div>
+                        {/* 테마 적용 버튼 */}
+                        <ThemeButton />
+
                         <ProfileButton />
                       </div>
                     </div>
