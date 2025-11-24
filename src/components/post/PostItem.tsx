@@ -93,10 +93,12 @@ export default function PostItem({
           <CarouselContent>
             {post.image_urls?.map((url, index) => (
               <CarouselItem className={`basis-3/5`} key={index}>
-                <div className='overflow-hidden rounded-xl'>
-                  <img
+                <div className='relative h-[350px] w-full overflow-hidden rounded-xl'>
+                  <Image
                     src={url}
-                    className='h-full max-h-[350px] w-full object-cover'
+                    alt={`Post image ${index + 1}`}
+                    fill
+                    className='object-cover'
                   />
                 </div>
               </CarouselItem>
